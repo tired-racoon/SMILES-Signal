@@ -1,12 +1,9 @@
 import json
 import gdown
-
 import numpy as np
 from scipy.io import loadmat
-
 from task_and_baseline import baseline, build_task_helpers
 
-# Download the dataset
 url = "https://drive.google.com/file/d/1BBHVSI4KB-B8OX46eN1Nm4ARCeq6Rui4/view?usp=sharing"
 downloaded_file = "challenge.mat"
 gdown.download(url, downloaded_file, quiet=False, fuzzy=True)
@@ -21,9 +18,26 @@ tx_n = tx / (np.sqrt(np.mean(np.abs(tx) ** 2, axis=0, keepdims=True)) + 1e-30)
 helpers = build_task_helpers(tx_n, Fs, N)
 
 
+def _rank1_component(sig, sf):
+    band = np.column_stack([sf(sig[:, c]) for c in range(sig.shape[1])])
+    cov = band.conj().T @ band / band.shape[0]
+    _, vecs = np.linalg.eigh(cov)
+    shared = band @ vecs[:, -1]
+    denom = np.vdot(shared, shared) + 1e-30
+    coeffs = np.array([np.vdot(shared, band[:, c]) / denom for c in range(sig.shape[1])])
+    return np.outer(shared, coeffs)
+
+
 def your_canceller(tx_n, rx):
     """Release placeholder: applicants should replace this with their own method."""
-    return baseline(tx_n, rx, helpers["fit_tx_prediction"])
+    fit = helpers["fit_tx_prediction"]
+    sf = helpers["score_filter"]
+    tx_pred = fit(rx)
+    rx1 = rx - tx_pred
+    r1 = _rank1_component(rx1, sf)
+    rx2 = rx1 - r1
+    r1b = _rank1_component(rx2, sf)
+    return rx - tx_pred - r1 - r1b
 
 
 print("\n=== Baseline ===")
